@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KovanSec SIEM — Security Operations Console</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230d1117'/%3E%3Cpolygon points='32,6 45,13.5 45,28.5 32,36 19,28.5 19,13.5' fill='%23f59e0b' stroke='%23fef3c7' stroke-width='2'/%3E%3Cpolygon points='19,28.5 32,36 32,51 19,58.5 6,51 6,36' fill='%23b45309' stroke='%23fde68a' stroke-width='2'/%3E%3Cpolygon points='45,28.5 58,36 58,51 45,58.5 32,51 32,36' fill='%23d97706' stroke='%23fde68a' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #090c10;
+      --sidebar: #0d1117;
+      --panel: #11161f;
+      --panel-alt: #161c27;
+      --hover: #1a2230;
+      --border: #232b39;
+      --border-strong: #323d52;
+      --text: #e6edf3;
+      --text-dim: #9da7b3;
+      --text-muted: #6e7781;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --crit: #ef4444;
+      --high: #f97316;
+      --med: #eab308;
+      --low: #3b82f6;
+      --ok: #22c55e;
+      --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.45;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Sidebar (Elastic / Wazuh style) */
+    .sidebar {
+      width: 232px;
+      min-width: 232px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    .sb-brand {
+      height: 52px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .sb-brand .title { font-weight: 700; font-size: 15px; letter-spacing: 0.2px; color: #fff; }
+    .sb-brand .title span { color: var(--amber); }
+    .sb-brand .tag {
+      font-family: var(--mono); font-size: 10px; color: var(--text-dim);
+      background: var(--panel-alt); border: 1px solid var(--border);
+      padding: 1px 5px; border-radius: 3px; margin-left: auto;
+    }
+
+    .sb-nav { padding: 12px 10px; flex: 1; overflow-y: auto; }
+    .sb-section {
+      font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.7px;
+      color: var(--text-muted); padding: 10px 8px 5px;
+    }
+    .nav-item {
+      width: 100%; display: flex; align-items: center; gap: 9px;
+      padding: 8px 10px; margin-bottom: 2px; border-radius: 5px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-dim); font-size: 13px; font-weight: 500;
+      cursor: pointer; text-align: left; transition: background 0.12s, color 0.12s;
+    }
+    .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; }
+    .nav-item:hover { background: var(--panel-alt); color: var(--text); }
+    .nav-item.active {
+      background: var(--amber-soft); color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.30); font-weight: 600;
+    }
+    .nav-badge {
+      margin-left: auto; font-family: var(--mono); font-size: 10.5px;
+      padding: 1px 6px; border-radius: 3px; background: var(--panel-alt);
+      color: var(--text-dim); border: 1px solid var(--border);
+    }
+    .nav-item.active .nav-badge { background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: transparent; }
+
+    .sb-footer {
+      padding: 12px 14px; border-top: 1px solid var(--border);
+      font-size: 11.5px; color: var(--text-muted);
+    }
+    .sb-status { display: flex; align-items: center; gap: 7px; color: var(--text-dim); font-weight: 500; }
+    .led { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+    /* Main Workspace */
+    .main {
+      flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100vh;
+    }
+    .topbar {
+      height: 52px; min-height: 52px; background: var(--sidebar);
+      border-bottom: 1px solid var(--border); padding: 0 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .tb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .tb-title { font-size: 14px; font-weight: 600; color: #fff; white-space: nowrap; }
+    .tb-sep { color: var(--border-strong); }
+    .tb-meta { font-family: var(--mono); font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+
+    .tb-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      height: 30px; padding: 0 11px; border-radius: 5px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border-strong); background: var(--panel-alt); color: var(--text);
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+      white-space: nowrap; transition: 0.12s;
+    }
+    .btn:hover { background: var(--hover); border-color: #4b5873; }
+    .btn-primary { background: var(--amber); border-color: var(--amber); color: #090c10; }
+    .btn-primary:hover { background: #fbbf24; border-color: #fbbf24; color: #090c10; }
+    .btn-danger { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.22); }
+    .btn-sm { height: 26px; padding: 0 8px; font-size: 11.5px; }
+
+    .workspace {
+      flex: 1; overflow-y: auto; padding: 18px 20px 36px;
+    }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Metric Strip */
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr));
+      gap: 10px; margin-bottom: 14px;
+    }
+    @media (max-width: 1150px) { .metrics-grid { grid-template-columns: repeat(3, 1fr); } }
+    .metric {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      padding: 12px 14px;
+    }
+    .metric .m-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--text-muted); font-weight: 600;
+    }
+    .metric .m-val {
+      font-family: var(--mono); font-size: 24px; font-weight: 700;
+      margin-top: 4px; color: #fff;
+    }
+    .metric .m-sub { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+
+    /* Panels */
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      margin-bottom: 14px; overflow: hidden;
+    }
+    .panel-hdr {
+      padding: 10px 14px; background: var(--panel-alt); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .panel-hdr h2 {
+      margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.5px; color: var(--text);
+    }
+    .panel-hdr .sub { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+    .panel-body { padding: 14px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+    .grid-2-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 1100px) { .grid-2, .grid-2-eq { grid-template-columns: 1fr; } }
+
+    /* Timeline Histogram (Kibana/Splunk Discover style) */
+    .hist-wrap { height: 130px; display: flex; align-items: flex-end; gap: 6px; padding-top: 10px; }
+    .hist-col {
+      flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end;
+    }
+    .hist-stack {
+      width: 100%; max-width: 34px; display: flex; flex-direction: column-reverse;
+      border-radius: 2px 2px 0 0; overflow: hidden; background: #1a2230;
+    }
+    .hist-lbl { font-family: var(--mono); font-size: 10px; color: var(--text-muted); margin-top: 5px; }
+    .hist-legend { display: flex; gap: 14px; font-size: 11px; color: var(--text-dim); }
+    .hist-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+    /* Tables (High-density SIEM style) */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left; padding: 8px 10px; font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted);
+      background: var(--panel-alt); border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      vertical-align: middle; color: var(--text);
+    }
+    tbody tr.clickable { cursor: pointer; }
+    tbody tr.clickable:hover { background: var(--hover); }
+    tbody tr.selected { background: rgba(245, 158, 11, 0.10); }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .truncate { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .empty { text-align: center; color: var(--text-muted); padding: 24px; font-size: 12.5px; }
+
+    /* Severity & Status Pills */
+    .sev {
+      display: inline-block; font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+      padding: 2px 6px; border-radius: 3px; text-transform: uppercase; min-width: 64px; text-align: center;
+    }
+    .sev-critical { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .sev-high     { background: rgba(249, 115, 22, 0.16); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.4); }
+    .sev-medium   { background: rgba(234, 179, 8, 0.14); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.35); }
+    .sev-low      { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); }
+
+    .st {
+      display: inline-block; font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 3px; border: 1px solid var(--border-strong);
+      color: var(--text-dim); background: var(--panel-alt);
+    }
+    .st-open           { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.08); }
+    .st-investigating  { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.10); }
+    .st-resolved       { color: #86efac; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }
+    .st-false_positive { color: var(--text-muted); border-color: var(--border); }
+
+    /* KQL Query Bar */
+    .query-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      margin-bottom: 12px; align-items: center;
+    }
+    .query-input-wrap {
+      flex: 1; min-width: 280px; display: flex; align-items: center;
+      background: var(--bg); border: 1px solid var(--border-strong); border-radius: 5px;
+      padding: 0 10px; height: 32px;
+    }
+    .query-input-wrap:focus-within { border-color: var(--amber); }
+    .query-prefix {
+      font-family: var(--mono); font-size: 11px; color: var(--amber);
+      font-weight: 700; margin-right: 8px; user-select: none;
+    }
+    .query-input-wrap input {
+      border: none; outline: none; background: transparent; color: var(--text);
+      font-family: var(--mono); font-size: 12.5px; width: 100%;
+    }
+    select, input.field, textarea.field {
+      background: var(--bg); border: 1px solid var(--border-strong); color: var(--text);
+      border-radius: 5px; padding: 6px 9px; font-size: 12.5px; font-family: var(--sans);
+    }
+    select { height: 32px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; padding-top: 2px; }
+    .chip {
+      font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 3px;
+      background: var(--panel-alt); border: 1px solid var(--border); color: var(--text-dim);
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--amber); color: var(--text); }
+
+    /* Bar rows */
+    .bar-item { margin-bottom: 10px; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+    .bar-bg { height: 6px; background: var(--bg); border-radius: 2px; overflow: hidden; }
+    .bar-fg { height: 100%; background: var(--amber); }
+
+    /* Right Slide-over Triage Drawer (Elastic Security / Sentinel style) */
+    .drawer {
+      position: fixed; top: 52px; right: -480px; width: 460px; max-width: 94vw;
+      height: calc(100vh - 52px); background: var(--sidebar);
+      border-left: 1px solid var(--border-strong); z-index: 40;
+      display: flex; flex-direction: column; transition: right 0.18s ease;
+      box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+    }
+    .drawer.open { right: 0; }
+    .drawer-hdr {
+      padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel-alt);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-body { padding: 16px; overflow-y: auto; flex: 1; }
+    .kv-grid {
+      display: grid; grid-template-columns: 125px 1fr; gap: 6px 10px;
+      font-size: 12.5px; margin-bottom: 14px;
+    }
+    .kv-k { color: var(--text-muted); }
+    .kv-v { color: var(--text); word-break: break-word; }
+    .triage-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      padding: 12px; margin-bottom: 14px;
+    }
+    .triage-box label {
+      display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px;
+      color: var(--text-muted); font-weight: 600; margin-bottom: 5px;
+    }
+    .triage-box textarea { width: 100%; min-height: 70px; resize: vertical; margin-bottom: 8px; }
+    .soc-note {
+      background: rgba(245, 158, 11, 0.08); border-left: 3px solid var(--amber);
+      padding: 9px 11px; font-size: 12px; color: #fde68a; margin-bottom: 14px; border-radius: 0 4px 4px 0;
+    }
+    pre.json-view {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+      padding: 10px; font-family: var(--mono); font-size: 11.5px; color: #93c5fd;
+      overflow-x: auto; margin: 0;
+    }
+
+    /* Reports & Lab cards */
+    .cards-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .rcard {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    }
+    .rcard h3 { margin: 0 0 6px; font-size: 14px; color: #fff; }
+    .rcard p { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+    .rcard .hint {
+      font-size: 11.5px; color: var(--text-muted); border-top: 1px solid var(--border);
+      padding-top: 8px; margin-top: 8px;
+    }
+
+    /* Interactive Leaflet CARTO Dark Threat Map */
+    .map-shell {
+      position: relative; background: #070a0f; border-radius: 5px; overflow: hidden;
+      border: 1px solid var(--border); height: 420px;
+    }
+    #leafletMap { width: 100%; height: 100%; background: #070a0f; }
+    .leaflet-container { background: #070a0f !important; font-family: var(--sans) !important; }
+    .leaflet-bar a {
+      background-color: var(--panel-alt) !important; color: var(--text) !important;
+      border-color: var(--border-strong) !important;
+    }
+    .leaflet-bar a:hover { background-color: var(--hover) !important; color: var(--amber) !important; }
+    .leaflet-control-attribution {
+      background: rgba(9, 12, 16, 0.78) !important; color: var(--text-muted) !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a { color: var(--text-dim) !important; }
+    .leaflet-tooltip.siem-tip {
+      background: rgba(13, 17, 23, 0.96); border: 1px solid var(--border-strong);
+      color: var(--text); border-radius: 5px; padding: 7px 10px; font-size: 11.5px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    }
+    .leaflet-tooltip.siem-tip::before { display: none; }
+    .threat-arc-flow {
+      stroke-dasharray: 7 11;
+      animation: flowToHq 1.5s linear infinite;
+    }
+    @keyframes flowToHq {
+      from { stroke-dashoffset: 36; }
+      to   { stroke-dashoffset: 0; }
+    }
+    .hq-beacon {
+      position: relative; width: 16px; height: 16px;
+    }
+    .hq-beacon .core {
+      position: absolute; inset: 3px; border-radius: 50%;
+      background: #f59e0b; border: 2px solid #090c10;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.9);
+    }
+    .hq-beacon .pulse {
+      position: absolute; inset: -6px; border-radius: 50%;
+      border: 2px solid #f59e0b; animation: beaconRing 2.2s ease-out infinite;
+    }
+    @keyframes beaconRing {
+      0%   { transform: scale(0.45); opacity: 0.95; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    .attacker-dot {
+      position: relative; width: 14px; height: 14px; cursor: pointer;
+    }
+    .attacker-dot .core {
+      position: absolute; inset: 2px; border-radius: 50%;
+      border: 1.5px solid #090c10;
+    }
+    .attacker-dot .ring {
+      position: absolute; inset: -5px; border-radius: 50%;
+      border: 1.5px solid currentColor; opacity: 0.65;
+      animation: beaconRing 2s ease-out infinite;
+    }
+    .map-legend {
+      display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--text-dim);
+      align-items: center;
+    }
+    .map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 18px; right: 20px; z-index: 90;
+      background: var(--panel-alt); border: 1px solid var(--amber); color: #fff;
+      padding: 9px 14px; border-radius: 5px; font-size: 12.5px; font-weight: 500;
+      opacity: 0; transform: translateY(8px); pointer-events: none; transition: 0.18s;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <!-- SOL SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sb-brand">
+      <svg width="26" height="26" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="32,5 45,12.5 45,27.5 32,35 19,27.5 19,12.5" fill="#f59e0b" stroke="#fef3c7" stroke-width="2.2"/>
+        <polygon points="19,27.5 32,35 32,50 19,57.5 6,50 6,35" fill="#b45309" stroke="#fde68a" stroke-width="2.2"/>
+        <polygon points="45,27.5 58,35 58,50 45,57.5 32,50 32,35" fill="#d97706" stroke="#fde68a" stroke-width="2.2"/>
+      </svg>
+      <div class="title">Kovan<span>Sec</span></div>
+      <span class="tag">SIEM</span>
+    </div>
+
+    <nav class="sb-nav">
+      <div class="sb-section">Izleme</div>
+      <button class="nav-item active" data-view="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Genel Bakis
+      </button>
+      <button class="nav-item" data-view="alerts">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Olay Kesfi (SIEM)
+        <span class="nav-badge" id="navOpenCount">0</span>
+      </button>
+
+      <div class="sb-section">Mudahale &amp; Istihbarat</div>
+      <button class="nav-item" data-view="entities">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Saldirganlar &amp; Kara Liste
+        <span class="nav-badge" id="navBlockCount">0</span>
+      </button>
+      <button class="nav-item" data-view="intel">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        Tehdit Istihbarati (CTI)
+      </button>
+      <button class="nav-item" data-view="rules">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Tespit Kurallari
+      </button>
+
+      <div class="sb-section">Raporlama &amp; Lab</div>
+      <button class="nav-item" data-view="reports">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        Raporlar &amp; Disa Aktar
+      </button>
+      <button class="nav-item" data-view="lab">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        Test &amp; Egitim Labi
+      </button>
+    </nav>
+
+    <div class="sb-footer">
+      <div class="sb-status"><span class="led"></span> 4 Sensor Aktif</div>
+      <div class="mono" style="margin-top:4px; font-size:11px;" id="utcClock">UTC --:--:--</div>
+    </div>
+  </aside>
+
+  <!-- ANA ALAN -->
+  <div class="main">
+    <header class="topbar">
+      <div class="tb-left">
+        <div class="tb-title" id="pageTitle">Genel Bakis</div>
+        <span class="tb-sep">/</span>
+        <div class="tb-meta" id="syncStatus">Canli senkronizasyon (2s)</div>
+      </div>
+      <div class="tb-actions">
+        <div style="display:inline-flex; align-items:center; gap:4px; background:var(--panel); border:1px solid var(--border-strong); padding:2px 4px; border-radius:5px;">
+          <select id="shiftDuration" style="height:24px; border:none; background:transparent; padding:0 4px; font-size:11.5px;" title="Canli SOC Nobeti Suresi">
+            <option value="30">30 sn</option>
+            <option value="60" selected>1 dk</option>
+            <option value="120">2 dk</option>
+            <option value="300">5 dk</option>
+          </select>
+          <select id="shiftIntensity" style="height:24px; border:none; background:transparent; padding:0 4px; font-size:11.5px;" title="Saldiri Yogunlugu">
+            <option value="calm">Sakin</option>
+            <option value="normal" selected>Normal</option>
+            <option value="intense">Yogun</option>
+          </select>
+          <button class="btn btn-sm btn-primary" id="btnToggleShift">SOC Nobeti Baslat</button>
+        </div>
+        <a class="btn" href="/api/report" target="_blank" rel="noopener">PDF Rapor</a>
+        <a class="btn" href="http://127.0.0.1:8080" target="_blank" rel="noopener">Sahte VPN (:8080)</a>
+        <button class="btn" id="btnSimAll">Tek Dalga</button>
+        <button class="btn btn-danger" id="btnClearAll">Temizle</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- 1. GENEL BAKIS -->
+      <section class="view active" id="view-overview">
+        <div class="metrics-grid">
+          <div class="metric">
+            <div class="m-label">Toplam Olay</div>
+            <div class="m-val" id="mTotal">0</div>
+            <div class="m-sub" id="mOpenSub">0 acik triage</div>
+          </div>
+          <div class="metric">
+            <div class="m-label">Kritik / Yuksek</div>
+            <div class="m-val" style="color:var(--crit)" id="mCritHigh">0</div>
+            <div class="m-sub" id="mSevBreak">0 kritik / 0 yuksek</div>
+          </div>
+          <div class="metric">
+            <div class="m-label">Tekil Kaynak IP</div>
+            <div class="m-val" id="mIps">0</div>
+            <div class="m-sub">Korelasyon takibinde</div>
+          </div>
+          <div class="metric">
+            <div class="m-label">Ort. Risk Skoru</div>
+            <div class="m-val" style="color:var(--amber)" id="mScore">0</div>
+            <div class="m-sub">0-100 tehdit indeksi</div>
+          </div>
+          <div class="metric">
+            <div class="m-label">Kara Liste (Active)</div>
+            <div class="m-val" style="color:var(--ok)" id="mBlocked">0</div>
+            <div class="m-sub" id="mBlockedHits">0 engellenen deneme</div>
+          </div>
+        </div>
+
+        <!-- Olay Zaman Cizelgesi (Kibana / Splunk Histogram) -->
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Olay Zaman Cizelgesi (Dakika Bazli)</h2>
+            <div class="hist-legend">
+              <span><i class="swatch" style="background:var(--crit)"></i>Kritik</span>
+              <span><i class="swatch" style="background:var(--high)"></i>Yuksek</span>
+              <span><i class="swatch" style="background:var(--med)"></i>Orta/Dusuk</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="hist-wrap" id="timelineHist">
+              <div class="empty" style="width:100%">Zaman cizelgesi icin veri bekleniyor...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-hdr">
+              <h2>MITRE ATT&amp;CK Teknik Isabetleri</h2>
+              <span class="sub">Otomatik siniflandirma</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Teknik</th><th style="width:90px">Isabet</th></tr></thead>
+                <tbody id="ovMitreBody"><tr><td colspan="2" class="empty">Veri yok</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hdr">
+              <h2>Sensor &amp; Tuzak Dagilimi</h2>
+              <span class="sub">4 dinleyici aktif</span>
+            </div>
+            <div class="panel-body" id="ovTrapBars">
+              <div class="empty">Veri yok</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Son Yuksek Oncelikli Olaylar</h2>
+            <button class="btn btn-sm" onclick="switchView('alerts')">Tum Olaylari Incele</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>UTC Zaman</th><th>Ciddiyet</th><th>Skor</th><th>Durum</th><th>Sensor</th><th>Kaynak IP</th><th>MITRE</th><th>Payload</th></tr>
+              </thead>
+              <tbody id="ovRecentBody"><tr><td colspan="9" class="empty">Henuz olay yakalanmadi.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. OLAY KESFI (SIEM DISCOVER & TRIAGE) -->
+      <section class="view" id="view-alerts">
+        <div class="query-bar">
+          <div class="query-input-wrap">
+            <span class="query-prefix">KQL &gt;</span>
+            <input type="text" id="kqlInput" placeholder="Orn: severity:critical trap:telnet_shell ip:127.0.0.1 mitre:T1110 veya serbest metin..." />
+          </div>
+          <select id="fStatus">
+            <option value="all">Durum: Tumu</option>
+            <option value="open">Acik</option>
+            <option value="investigating">Inceleniyor</option>
+            <option value="resolved">Cozuldu</option>
+            <option value="false_positive">Yanlis Alarm</option>
+          </select>
+          <select id="fSeverity">
+            <option value="all">Ciddiyet: Tumu</option>
+            <option value="critical">CRITICAL</option>
+            <option value="high">HIGH</option>
+            <option value="medium">MEDIUM</option>
+            <option value="low">LOW</option>
+          </select>
+          <button class="btn btn-primary" id="btnRunQuery">Sorgula</button>
+          <button class="btn" id="btnResetQuery">Sifirla</button>
+          <div class="chips">
+            <span class="chip" onclick="applyChip('severity:critical')">severity:critical</span>
+            <span class="chip" onclick="applyChip('mitre:T1110')">mitre:T1110 (Brute Force)</span>
+            <span class="chip" onclick="applyChip('mitre:T1105')">mitre:T1105 (Malware)</span>
+            <span class="chip" onclick="applyChip('trap:http_admin')">trap:http_admin</span>
+            <span class="chip" onclick="applyChip('status:open')">status:open</span>
+            <span class="chip" onclick="applyChip('score:>=80')">score:&gt;=80</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Olay Akisi (Triage ve Analist Notu icin satira tikla)</h2>
+            <span class="sub" id="discoverCount">0 kayit</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th><th>UTC Zaman</th><th>Ciddiyet</th><th>Skor</th><th>Durum</th>
+                  <th>Sensor</th><th>Kaynak IP:Port</th><th>MITRE ATT&amp;CK</th><th>Payload</th>
+                </tr>
+              </thead>
+              <tbody id="alertsBody"><tr><td colspan="9" class="empty">Eslesen olay bulunamadi.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. SALDIRGANLAR & KARA LISTE -->
+      <section class="view" id="view-entities">
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Aktif Saldirgan Profilleri &amp; Active Response</h2>
+            <span class="sub">Engellenen IP'ler tuzak portlardan aninda reddedilir (Panel :8888 etkilenmez)</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Saldirgan IP</th><th>Deneme</th><th>Farkli Tuzak</th><th>Maks. Skor</th><th>Son Gorulme</th><th>Durum</th><th>Islem</th></tr>
+              </thead>
+              <tbody id="attackersBody"><tr><td colspan="7" class="empty">Kayitli saldirgan yok.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Kara Liste (IP Blocklist)</h2>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input class="field mono" id="manualBlockIp" placeholder="IP adresi (orn: 192.168.1.50)" style="width:190px; height:26px;" />
+              <input class="field" id="manualBlockReason" placeholder="Engelleme nedeni" style="width:190px; height:26px;" />
+              <button class="btn btn-sm btn-danger" id="btnManualBlock">IP Engelle</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Engelli IP</th><th>Neden</th><th>Eklenme (UTC)</th><th>Reddedilen Baglanti</th><th>Islem</th></tr></thead>
+              <tbody id="blocklistBody"><tr><td colspan="5" class="empty">Kara liste bos.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2-eq">
+          <div class="panel">
+            <div class="panel-hdr"><h2>Yakalanan Kimlik Bilgileri</h2><span class="sub">Credential Harvesting</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Tuzak</th><th>Kaynak IP</th><th>Kullanici</th><th>Sifre</th></tr></thead>
+                <tbody id="credsBody"><tr><td colspan="4" class="empty">Kayit yok.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hdr"><h2>Cikarilan IoC'ler</h2><span class="sub">Malware URL &amp; Arac Imzalari</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Tuzak</th><th>Kaynak IP</th><th>Gosterge (IoC)</th></tr></thead>
+                <tbody id="iocsBody"><tr><td colspan="3" class="empty">Kayit yok.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3B. TEHDIT ISTIHBARATI (CTI - GeoIP / AbuseIPDB / VirusTotal) -->
+      <section class="view" id="view-intel">
+        <!-- Kuresel Tehdit Haritasi (Interaktif Zoom / Pan — Istanbul Merkezli) -->
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Kuresel Tehdit Haritasi — Istanbul HQ (Surukle &amp; Tekerlekle Zoom)</h2>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div class="map-legend">
+                <span><i class="swatch" style="background:#f59e0b"></i>Istanbul HQ</span>
+                <span><i class="swatch" style="background:#ef4444"></i>Tehlikeli / Tor</span>
+                <span><i class="swatch" style="background:#f97316"></i>Supheli</span>
+                <span><i class="swatch" style="background:#38bdf8"></i>Temiz / Bilgi</span>
+              </div>
+              <button class="btn btn-sm" id="btnFocusIstanbul">Istanbul'a Odaklan</button>
+              <button class="btn btn-sm" id="btnFocusWorld">Dunya Gorunumu</button>
+              <button class="btn btn-sm btn-primary" id="btnLoadGlobalDemo">Ornek Kuresel IP'leri Goster</button>
+            </div>
+          </div>
+          <div class="panel-body" style="padding:10px;">
+            <div class="map-shell">
+              <div id="leafletMap"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="query-bar">
+          <div class="query-input-wrap">
+            <span class="query-prefix">CTI &gt;</span>
+            <input type="text" id="ctiInput" placeholder="IP adresi veya URL girin (orn: 1.1.1.1, 185.220.101.1, http://...)..." />
+          </div>
+          <button class="btn btn-primary" id="btnCtiLookup">Sorgula</button>
+          <button class="btn" id="btnCtiForce">Onbelleksiz Yenile</button>
+          <div class="chips">
+            <span class="chip" onclick="quickCti('1.1.1.1')">1.1.1.1 (Cloudflare)</span>
+            <span class="chip" onclick="quickCti('8.8.8.8')">8.8.8.8 (Google DNS)</span>
+            <span class="chip" onclick="quickCti('185.220.101.1')">185.220.101.1 (Tor Exit)</span>
+            <span class="chip" onclick="quickCti('192.168.1.198')">192.168.1.198 (Yerel LAN)</span>
+          </div>
+        </div>
+
+        <div class="cards-3" id="ctiResultCards">
+          <div class="rcard">
+            <div>
+              <h3>GeoIP Konum &amp; ASN</h3>
+              <div id="ctiGeoBox" class="mono" style="font-size:12px; color:var(--text-dim);">Sorgu bekleniyor... (API anahtari gerektirmez)</div>
+            </div>
+            <div class="hint" id="provGeoStatus">Durum: Yukleniyor...</div>
+          </div>
+          <div class="rcard">
+            <div>
+              <h3>AbuseIPDB Itibar Skoru</h3>
+              <div id="ctiAbuseBox" class="mono" style="font-size:12px; color:var(--text-dim);">Sorgu bekleniyor...</div>
+            </div>
+            <div class="hint" id="provAbuseStatus">Durum: Yukleniyor...</div>
+          </div>
+          <div class="rcard">
+            <div>
+              <h3>VirusTotal Motor Analizi</h3>
+              <div id="ctiVtBox" class="mono" style="font-size:12px; color:var(--text-dim);">Sorgu bekleniyor...</div>
+            </div>
+            <div class="hint" id="provVtStatus">Durum: Yukleniyor...</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Onbellekteki CTI Kayitlari (SQLite Cache)</h2>
+            <span class="sub">Ucretsiz API kotalarini korumak icin sonuclar yerel olarak saklanir</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Gosterge</th><th>Tur</th><th>Karar</th><th>GeoIP / Ozet</th><th>AbuseIPDB</th><th>VirusTotal</th><th>Guncelleme</th><th>Islem</th></tr>
+              </thead>
+              <tbody id="ctiCacheBody"><tr><td colspan="8" class="empty">Henuz CTI sorgusu yapilmadi.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Ucretsiz CTI API Anahtari Yapilandirmasi (.env)</h2>
+            <span class="sub">Anahtarlar yalnizca yerel .env dosyasina kaydedilir (.gitignore ile korunur)</span>
+          </div>
+          <div class="panel-body">
+            <div style="display:grid; grid-template-columns: 1fr 1fr auto; gap:10px; align-items:end;">
+              <div>
+                <label style="display:block; font-size:11px; color:var(--text-muted); margin-bottom:4px; text-transform:uppercase;">AbuseIPDB API Key (abuseipdb.com — 1000/gun ucretsiz)</label>
+                <input type="password" class="field mono" id="cfgAbuseKey" placeholder="Bos birakirsan mevcut korunur" style="width:100%;" />
+              </div>
+              <div>
+                <label style="display:block; font-size:11px; color:var(--text-muted); margin-bottom:4px; text-transform:uppercase;">VirusTotal API Key (virustotal.com — 500/gun ucretsiz)</label>
+                <input type="password" class="field mono" id="cfgVtKey" placeholder="Bos birakirsan mevcut korunur" style="width:100%;" />
+              </div>
+              <button class="btn btn-primary" id="btnSaveApiKeys" style="height:32px;">Anahtarlari Kaydet</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. TESPIT KURALLARI -->
+      <section class="view" id="view-rules">
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Aktif SIEM Tespit ve Korelasyon Kurallari</h2>
+            <span class="sub">6 kural devrede</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Kural ID</th><th>Kural Adi</th><th>MITRE</th><th>Ciddiyet</th><th>Kaynak</th><th>Isabet</th><th>Durum</th></tr>
+              </thead>
+              <tbody id="rulesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. RAPORLAR & DISA AKTAR -->
+      <section class="view" id="view-reports">
+        <div class="cards-3">
+          <div class="rcard">
+            <div>
+              <h3>Kurumsal Olay Mudehale Raporu (PDF / HTML)</h3>
+              <p>Yonetici ozeti, MITRE ATT&amp;CK tablosu, riskli IP'ler, yakalanan sifreler, IoC'ler ve analist triage notlarini iceren yazdirilabilir resmi rapor.</p>
+              <div class="hint">Acilan pencerede "Yazdir / PDF Olarak Kaydet" ile tek tikla PDF alinabilir.</div>
+            </div>
+            <a class="btn btn-primary" href="/api/report" target="_blank" rel="noopener">Raporu Onizle / PDF Indir</a>
+          </div>
+
+          <div class="rcard">
+            <div>
+              <h3>Excel / CSV Olay Tablosu</h3>
+              <p>Tum yakalanan olaylari, tehdit skorlarini, triage durumlarini ve analist notlarini UTF-8 BOM formatinda CSV olarak indirir.</p>
+              <div class="hint">Microsoft Excel (Turkce karakter uyumlu) ve veri analizi icin hazir.</div>
+            </div>
+            <a class="btn" href="/api/export/csv">kovansec_siem_report.csv Indir</a>
+          </div>
+
+          <div class="rcard">
+            <div>
+              <h3>Tam SIEM JSON Veri Paketi</h3>
+              <p>Ozet istatistikler, kara liste ve ham olay detaylarini yapilandirilmis JSON formatinda disa aktarir.</p>
+              <div class="hint">Python analizi, MISP veya harici CTI entegrasyonu icin idealdir.</div>
+            </div>
+            <a class="btn" href="/api/export/json">kovansec_siem_report.json Indir</a>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr"><h2>Harici SIEM Entegrasyon Dosyalari (Splunk / ELK / Wazuh)</h2></div>
+          <div class="panel-body">
+            <div class="kv-grid">
+              <div class="kv-k">SIEM JSONL Akisi</div>
+              <div class="kv-v mono">data/events.jsonl <span style="color:var(--text-muted)">(Filebeat, Wazuh Agent veya Splunk Universal Forwarder ile dogrudan izlenebilir)</span></div>
+              <div class="kv-k">SQLite Veritabani</div>
+              <div class="kv-v mono">data/kovansec.db <span style="color:var(--text-muted)">(events + blocklist tablolari)</span></div>
+              <div class="kv-k">Webhook / Telegram</div>
+              <div class="kv-v mono">KOVANSEC_WEBHOOK_URL | KOVANSEC_TELEGRAM_TOKEN + KOVANSEC_TELEGRAM_CHAT_ID</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. TEST & EGITIM LABI -->
+      <section class="view" id="view-lab">
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Canli SOC Nobet Simulasyonu (Staj Antrenmani)</h2>
+            <span class="sub" id="labShiftBadge">Hazir</span>
+          </div>
+          <div class="panel-body">
+            <p style="margin:0 0 12px; color:var(--text-dim);">
+              Gercek bir SOC L1 analisti gibi canli alarm akisini deneyimle: Sureyi ve yogunlugu sec, nobeti baslat.
+              Sistem belirledigin sure boyunca 4 farkli tuzaga rastgele araliklarla gercekci saldirilar (tarama, brute-force, /.env avi, Mirai malware) yollayacak.
+              Sen de o sirada <strong>Olay Kesfi</strong> ekranindan gelen alarmlari inceleyip <em>Inceleniyor / Cozuldu</em> diye triage edebilir, kritik olani kara listeye alip nobet sonunda <strong>PDF Rapor</strong> cikartabilirsin!
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+              <button class="btn btn-primary" onclick="startShiftFromLab(60, 'normal')">1 Dk Normal Nobet</button>
+              <button class="btn" onclick="startShiftFromLab(120, 'calm')">2 Dk Sakin Nobet</button>
+              <button class="btn btn-danger" onclick="startShiftFromLab(60, 'intense')">1 Dk Yogun Saldiri Altinda!</button>
+              <button class="btn" onclick="stopShift()">Nobeti Durdur</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr">
+            <h2>Red Team Saldiri Simulasyon Tezgahi</h2>
+            <span class="sub">Her buton calisan tuzaklara gercek TCP paketleri gonderir</span>
+          </div>
+          <div class="panel-body">
+            <div class="cards-3" style="margin-bottom:0">
+              <div class="rcard">
+                <div>
+                  <h3>1. Sessiz Port Tarama (nmap -sT)</h3>
+                  <p><code>:2222</code> portuna sadece TCP 3-way handshake yapip <code>0B</code> ile kapatir.</p>
+                  <div class="hint">Beklenen: T1046 / MEDIUM / 0 Byte</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('port_scan', 'Sessiz Port Tarama')">Calistir (:2222)</button>
+              </div>
+
+              <div class="rcard">
+                <div>
+                  <h3>2. SSH Bot Taramasi (Paramiko)</h3>
+                  <p>Banner okuyup Python <code>Paramiko</code> istemci imzasi yollar.</p>
+                  <div class="hint">Beklenen: T1046 + Bot IoC imzasi</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('ssh_bot', 'SSH Paramiko Bot')">Calistir (:2222)</button>
+              </div>
+
+              <div class="rcard">
+                <div>
+                  <h3>3. FTP Brute-Force</h3>
+                  <p><code>:2121</code> sahte dosya sunucusuna <code>USER administrator</code> yollar.</p>
+                  <div class="hint">Beklenen: T1110 / HIGH</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('ftp_brute', 'FTP Brute-Force')">Calistir (:2121)</button>
+              </div>
+
+              <div class="rcard">
+                <div>
+                  <h3>4. Gizli Dosya Avi (GET /.env)</h3>
+                  <p><code>Nikto/2.5.0</code> imzasiyla veritabani sifre dosyasi tarar.</p>
+                  <div class="hint">Beklenen: T1595.003 / HIGH + Nikto IoC</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('web_env', 'Web /.env Tarama')">Calistir (:8080)</button>
+              </div>
+
+              <div class="rcard">
+                <div>
+                  <h3>5. Sahte VPN Panel Brute-Force</h3>
+                  <p><code>Hydra/9.5</code> ile <code>POST /login</code> sifre denemesi yapar.</p>
+                  <div class="hint">Beklenen: T1110 + Yakalanan Sifre</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('web_login', 'Web Admin Brute-Force')">Calistir (:8080)</button>
+              </div>
+
+              <div class="rcard">
+                <div>
+                  <h3>6. Mirai Telnet &amp; Malware Indirme</h3>
+                  <p>Sahte kabuga girip <code>whoami</code>, <code>ls</code> ve <code>wget .../mirai_arm7.sh</code> calistirir.</p>
+                  <div class="hint">Beklenen: T1105 / CRITICAL + URL IoC</div>
+                </div>
+                <button class="btn btn-primary" onclick="runScenario('telnet_mirai', 'Mirai Telnet Malware')">Calistir (:2323)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr"><h2>SOC Analisti Hizli Referans Notlari</h2></div>
+          <div class="panel-body">
+            <div class="kv-grid" style="grid-template-columns: 200px 1fr; gap: 10px 16px;">
+              <div class="kv-k"><strong>Least Privilege (2222)</strong></div>
+              <div class="kv-v">0-1023 arasi portlar root yetkisi ister. Honeypot asla root calistirilmaz; 2222/2121/2323/8080'de yetkisiz calisir, uretimde firewall 22-&gt;2222 yonlendirir.</div>
+              <div class="kv-k"><strong>Byte Boyutu Okuma</strong></div>
+              <div class="kv-v"><code>0B</code> = Port tarama (kesif) | <code>6-50B</code> = Sifre denemesi / Brute-Force | <code>URL / 500B+</code> = Zararli yazilim indirme / Exploit.</div>
+              <div class="kv-k"><strong>Alert Tuning (/favicon.ico)</strong></div>
+              <div class="kv-v">Tarayicilarin otomatik attigi <code>/favicon.ico</code> istekleri <code>204 No Content</code> ile sessizce filtrelenir; boylece analist yanlis alarm yorgunlugundan (Alert Fatigue) korunur.</div>
+              <div class="kv-k"><strong>Active Response Testi</strong></div>
+              <div class="kv-v"><strong>Saldirganlar &amp; Kara Liste</strong> sekmesinden <code>127.0.0.1</code> adresini engelleyip tekrar test calistirirsan, tuzaklarin baglantiyi aninda kestigini ve "Reddedilen Baglanti" sayacinin arttigini gorebilirsin.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- SAGDAN ACILAN OLAY INCELEME & TRIAGE CEKMECESI -->
+  <aside class="drawer" id="drawer">
+    <div class="drawer-hdr">
+      <strong class="mono" id="dTitle">Olay #0</strong>
+      <button class="btn btn-sm" id="btnCloseDrawer">Kapat</button>
+    </div>
+    <div class="drawer-body">
+      <div class="kv-grid" id="dMeta"></div>
+      <div class="soc-note" id="dSocNote"></div>
+
+      <div class="triage-box">
+        <label for="dStatusSelect">Olay Triage Durumu</label>
+        <select id="dStatusSelect" style="width:100%; margin-bottom:10px;">
+          <option value="open">Acik (Open)</option>
+          <option value="investigating">Inceleniyor (Investigating)</option>
+          <option value="resolved">Cozuldu (Resolved)</option>
+          <option value="false_positive">Yanlis Alarm (False Positive)</option>
+        </select>
+        <label for="dAnalystNote">Analist Inceleme Notu (PDF/CSV raporlara yansir)</label>
+        <textarea class="field" id="dAnalystNote" placeholder="Orn: Ic agdaki 10.0.0.x makinesi incelendi, guvenlik duvarindan izole edildi..."></textarea>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:space-between;">
+          <button class="btn btn-primary" id="btnSaveTriage">Triage Kaydet</button>
+          <button class="btn" id="btnCtiFromDrawer">CTI Sorgula</button>
+          <button class="btn btn-danger" id="btnBlockFromDrawer">IP Engelle</button>
+        </div>
+      </div>
+
+      <div style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:600; margin-bottom:6px;">
+        Ham SIEM Olay Kaydi (JSON)
+      </div>
+      <pre class="json-view" id="dJson"></pre>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const VIEW_TITLES = {
+      overview: "Genel Bakis",
+      alerts: "Olay Kesfi (SIEM)",
+      entities: "Saldirganlar & Kara Liste",
+      intel: "Tehdit Istihbarati (CTI)",
+      rules: "Tespit Kurallari",
+      reports: "Raporlar & Disa Aktar",
+      lab: "Test & Egitim Labi"
+    };
+    const STATUS_LABELS = {
+      open: "Acik",
+      investigating: "Inceleniyor",
+      resolved: "Cozuldu",
+      false_positive: "Yanlis Alarm"
+    };
+
+    let currentView = "overview";
+    let allEvents = [];
+    let selectedEvent = null;
+    let shiftActive = false;
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => t.classList.remove("show"), 2800);
+    }
+
+    function sevPill(sev) {
+      const s = (sev || "medium").toLowerCase();
+      return `<span class="sev sev-${esc(s)}">${esc(s)}</span>`;
+    }
+
+    function stPill(st) {
+      const k = (st || "open").toLowerCase();
+      return `<span class="st st-${esc(k)}">${esc(STATUS_LABELS[k] || k)}</span>`;
+    }
+
+    function socGuidance(ev) {
+      const m = ev.mitre_technique || "";
+      if (m.includes("T1105")) return "SOC Rehberi: Zararli yazilim indirme girisimi (T1105). Kaynak IP'yi kara listeye alin, hedef URL'yi proxy/DNS katmaninda engelleyin.";
+      if (m.includes("T1110")) return "SOC Rehberi: Brute-Force denemesi (T1110). Denenen hesaplarin gercek AD/VPN hesaplariyla eslesip eslesmedigini kontrol edin.";
+      if (m.includes("T1595.003")) return "SOC Rehberi: Hassas dosya taramasi (T1595.003). Web sunucularinda .env / .git erisimlerinin kapali oldugunu dogrulayin.";
+      if (ev.bytes_received === 0) return "SOC Rehberi: 0B port taramasi (T1046). Kaynak IP'nin baska portlara yonelik yanal hareketlerini izleyin.";
+      return "SOC Rehberi: Tuzak porta yetkisiz erisim. Korelasyon notlarini inceleyip triage durumunu guncelleyin.";
+    }
+
+    function switchView(viewId) {
+      currentView = viewId;
+      document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === viewId));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${viewId}`));
+      document.getElementById("pageTitle").textContent = VIEW_TITLES[viewId] || viewId;
+      if (viewId === "intel") {
+        initThreatMap();
+        setTimeout(() => { if (threatMap) threatMap.invalidateSize(); }, 60);
+      }
+    }
+
+    document.querySelectorAll(".nav-item").forEach(btn => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    function renderHistogram(timeline) {
+      const el = document.getElementById("timelineHist");
+      if (!timeline || !timeline.length) {
+        el.innerHTML = `<div class="empty" style="width:100%">Zaman cizelgesi icin henuz olay yok.</div>`;
+        return;
+      }
+      const maxVal = Math.max(1, ...timeline.map(t => t.total));
+      el.innerHTML = timeline.map(t => {
+        const hCrit = Math.round((t.critical / maxVal) * 96);
+        const hHigh = Math.round((t.high / maxVal) * 96);
+        const hOther = Math.round((t.other / maxVal) * 96);
+        return `
+          <div class="hist-col" title="${esc(t.bucket)} UTC | Toplam: ${t.total} (Kritik:${t.critical}, Yuksek:${t.high})">
+            <div class="hist-stack">
+              ${hOther ? `<div style="height:${hOther}px; background:var(--med)"></div>` : ""}
+              ${hHigh ? `<div style="height:${hHigh}px; background:var(--high)"></div>` : ""}
+              ${hCrit ? `<div style="height:${hCrit}px; background:var(--crit)"></div>` : ""}
+            </div>
+            <div class="hist-lbl">${esc(t.bucket)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderEventRow(ev) {
+      const sel = selectedEvent && selectedEvent.event_id === ev.event_id ? " selected" : "";
+      return `
+        <tr class="clickable${sel}" onclick="openDrawer(${ev.event_id})">
+          <td class="mono" style="color:var(--text-muted)">#${esc(ev.event_id)}</td>
+          <td class="mono" style="white-space:nowrap; color:var(--text-dim)">${esc(ev.timestamp.replace('T', ' ').replace('Z', ''))}</td>
+          <td>${sevPill(ev.severity)}</td>
+          <td class="mono"><strong>${esc(ev.threat_score)}</strong></td>
+          <td>${stPill(ev.status)}</td>
+          <td class="mono" style="color:#fcd34d">${esc(ev.trap_name)}:${esc(ev.target_port)}</td>
+          <td class="mono">${esc(ev.attacker_ip)}:${esc(ev.attacker_src_port)}</td>
+          <td>${esc(ev.mitre_technique)}</td>
+          <td class="mono truncate" title="${esc(ev.payload)}">${esc(ev.payload || "(0B tarama)")}</td>
+        </tr>
+      `;
+    }
+
+    function renderStats(stats, blocklist) {
+      const sev = stats.by_severity || {};
+      const st = stats.by_status || {};
+      document.getElementById("mTotal").textContent = stats.total_events;
+      document.getElementById("mOpenSub").textContent = `${st.open || 0} acik / ${st.resolved || 0} cozuldu`;
+      document.getElementById("mCritHigh").textContent = (sev.critical || 0) + (sev.high || 0);
+      document.getElementById("mSevBreak").textContent = `${sev.critical || 0} kritik / ${sev.high || 0} yuksek`;
+      document.getElementById("mIps").textContent = stats.unique_attackers;
+      document.getElementById("mScore").textContent = stats.avg_threat_score;
+      document.getElementById("mBlocked").textContent = stats.blocklist_count || 0;
+      document.getElementById("mBlockedHits").textContent = `${stats.total_blocked_hits || 0} engellenen deneme`;
+
+      document.getElementById("navOpenCount").textContent = st.open || 0;
+      document.getElementById("navBlockCount").textContent = stats.blocklist_count || 0;
+
+      // Canli SOC Nobet durumu senkronizasyonu
+      const sh = stats.shift || {};
+      shiftActive = Boolean(sh.active);
+      const shiftBtn = document.getElementById("btnToggleShift");
+      const labBadge = document.getElementById("labShiftBadge");
+      if (shiftActive) {
+        const mm = String(Math.floor((sh.remaining_seconds || 0) / 60)).padStart(2, "0");
+        const ss = String((sh.remaining_seconds || 0) % 60).padStart(2, "0");
+        shiftBtn.textContent = `Nobet ${mm}:${ss} | Durdur`;
+        shiftBtn.classList.remove("btn-primary");
+        shiftBtn.classList.add("btn-danger");
+        if (labBadge) labBadge.textContent = `AKTIF — ${mm}:${ss} kaldi (${sh.attacks_sent || 0} saldiri gonderildi)`;
+      } else {
+        shiftBtn.textContent = "SOC Nobeti Baslat";
+        shiftBtn.classList.remove("btn-danger");
+        shiftBtn.classList.add("btn-primary");
+        if (labBadge) labBadge.textContent = sh.attacks_sent ? `Tamamlandi (${sh.attacks_sent} saldiri)` : "Hazir";
+      }
+
+      renderHistogram(stats.timeline);
+
+      // MITRE table
+      const mitreBody = document.getElementById("ovMitreBody");
+      mitreBody.innerHTML = (stats.by_mitre && stats.by_mitre.length)
+        ? stats.by_mitre.map(m => `<tr><td class="mono">${esc(m.technique)}</td><td class="mono"><strong>${esc(m.count)}</strong></td></tr>`).join("")
+        : `<tr><td colspan="2" class="empty">Veri yok</td></tr>`;
+
+      // Trap bars
+      const trapBars = document.getElementById("ovTrapBars");
+      const maxT = Math.max(1, ...(stats.by_trap || []).map(x => x.count));
+      trapBars.innerHTML = (stats.by_trap && stats.by_trap.length)
+        ? stats.by_trap.map(t => `
+            <div class="bar-item">
+              <div class="bar-meta"><span class="mono">${esc(t.name)}</span><strong class="mono">${esc(t.count)}</strong></div>
+              <div class="bar-bg"><div class="bar-fg" style="width:${Math.round((t.count / maxT) * 100)}%"></div></div>
+            </div>
+          `).join("")
+        : `<div class="empty">Veri yok</div>`;
+
+      // Top Attackers
+      const attBody = document.getElementById("attackersBody");
+      attBody.innerHTML = (stats.top_attackers && stats.top_attackers.length)
+        ? stats.top_attackers.map(a => `
+            <tr>
+              <td class="mono"><strong>${esc(a.ip)}</strong></td>
+              <td class="mono">${esc(a.hits)}</td>
+              <td class="mono">${esc(a.distinct_traps)}</td>
+              <td class="mono"><strong>${esc(a.max_score)}</strong>/100</td>
+              <td class="mono" style="color:var(--text-dim)">${esc(a.last_seen)}</td>
+              <td>${a.is_blocked ? '<span class="sev sev-critical">ENGELLI</span>' : '<span class="st">Izlemede</span>'}</td>
+              <td>
+                ${a.is_blocked
+                  ? `<button class="btn btn-sm" onclick="unblockIp('${esc(a.ip)}')">Engeli Kaldir</button>`
+                  : `<button class="btn btn-sm btn-danger" onclick="blockIp('${esc(a.ip)}')">Kara Listeye Al</button>`}
+              </td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="7" class="empty">Kayitli saldirgan yok.</td></tr>`;
+
+      // Blocklist table
+      const blBody = document.getElementById("blocklistBody");
+      blBody.innerHTML = (blocklist && blocklist.length)
+        ? blocklist.map(b => `
+            <tr>
+              <td class="mono"><strong>${esc(b.ip)}</strong></td>
+              <td>${esc(b.reason)}</td>
+              <td class="mono" style="color:var(--text-dim)">${esc(b.created_at)}</td>
+              <td class="mono" style="color:var(--amber)"><strong>${esc(b.blocked_hits)}</strong></td>
+              <td><button class="btn btn-sm" onclick="unblockIp('${esc(b.ip)}')">Engeli Kaldir</button></td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" class="empty">Kara liste bos.</td></tr>`;
+
+      // Creds & IoCs
+      const credsBody = document.getElementById("credsBody");
+      credsBody.innerHTML = (stats.captured_credentials && stats.captured_credentials.length)
+        ? stats.captured_credentials.map(c => `
+            <tr>
+              <td class="mono">${esc(c.trap_name)}</td>
+              <td class="mono">${esc(c.attacker_ip)}</td>
+              <td class="mono" style="color:#fcd34d">${esc(c.username)}</td>
+              <td class="mono" style="color:#fca5a5">${esc(c.password)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" class="empty">Yakalanan kimlik bilgisi yok.</td></tr>`;
+
+      const iocsBody = document.getElementById("iocsBody");
+      iocsBody.innerHTML = (stats.captured_iocs && stats.captured_iocs.length)
+        ? stats.captured_iocs.map(i => `
+            <tr>
+              <td class="mono">${esc(i.trap_name)}</td>
+              <td class="mono">${esc(i.attacker_ip)}</td>
+              <td class="mono" style="color:#fca5a5">${esc(i.indicator)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="3" class="empty">Yakalanan IoC yok.</td></tr>`;
+
+      // Rules
+      const rulesBody = document.getElementById("rulesBody");
+      rulesBody.innerHTML = (stats.rules || []).map(r => `
+        <tr>
+          <td class="mono" style="color:var(--amber)">${esc(r.id)}</td>
+          <td><strong>${esc(r.name)}</strong><div style="font-size:11.5px; color:var(--text-muted)">${esc(r.description)}</div></td>
+          <td class="mono">${esc(r.mitre)}</td>
+          <td>${sevPill(r.severity)}</td>
+          <td class="mono" style="color:var(--text-dim)">${esc(r.source)}</td>
+          <td class="mono"><strong>${esc(r.hits)}</strong></td>
+          <td><span class="st st-resolved">AKTIF</span></td>
+        </tr>
+      `).join("");
+    }
+
+    function openDrawer(eventId) {
+      const ev = allEvents.find(e => e.event_id === eventId);
+      if (!ev) return;
+      selectedEvent = ev;
+      document.getElementById("dTitle").textContent = `Olay #${ev.event_id} — ${ev.trap_name}`;
+      const corr = (ev.details && ev.details.correlation) ? ev.details.correlation.join(" | ") : "Tekil olay";
+      document.getElementById("dMeta").innerHTML = `
+        <div class="kv-k">Zaman (UTC)</div><div class="kv-v mono">${esc(ev.timestamp)}</div>
+        <div class="kv-k">Ciddiyet / Skor</div><div class="kv-v">${sevPill(ev.severity)} &nbsp; <strong class="mono">${esc(ev.threat_score)}/100</strong></div>
+        <div class="kv-k">Kaynak</div><div class="kv-v mono">${esc(ev.attacker_ip)}:${esc(ev.attacker_src_port)}</div>
+        <div class="kv-k">Hedef Sensor</div><div class="kv-v mono">${esc(ev.trap_name)} (:${esc(ev.target_port)})</div>
+        <div class="kv-k">MITRE ATT&amp;CK</div><div class="kv-v mono">${esc(ev.mitre_technique)}</div>
+        <div class="kv-k">Veri Boyutu</div><div class="kv-v mono">${esc(ev.bytes_received)} Byte</div>
+        <div class="kv-k">Korelasyon</div><div class="kv-v">${esc(corr)}</div>
+      `;
+      document.getElementById("dSocNote").textContent = socGuidance(ev);
+      document.getElementById("dStatusSelect").value = ev.status || "open";
+      document.getElementById("dAnalystNote").value = ev.analyst_note || "";
+      document.getElementById("dJson").textContent = JSON.stringify(ev, null, 2);
+      document.getElementById("drawer").classList.add("open");
+      renderTables();
+    }
+
+    function renderTables() {
+      const ovBody = document.getElementById("ovRecentBody");
+      ovBody.innerHTML = allEvents.length
+        ? allEvents.slice(0, 8).map(renderEventRow).join("")
+        : `<tr><td colspan="9" class="empty">Henuz olay yakalanmadi.</td></tr>`;
+
+      const alBody = document.getElementById("alertsBody");
+      alBody.innerHTML = allEvents.length
+        ? allEvents.map(renderEventRow).join("")
+        : `<tr><td colspan="9" class="empty">Eslesen olay bulunamadi.</td></tr>`;
+      document.getElementById("discoverCount").textContent = `${allEvents.length} kayit`;
+    }
+
+    async function refreshAll() {
+      const q = document.getElementById("kqlInput").value.trim();
+      const sev = document.getElementById("fSeverity").value;
+      const st = document.getElementById("fStatus").value;
+      const params = new URLSearchParams({ limit: "120", severity: sev, status: st });
+      if (q) params.set("q", q);
+
+      try {
+        const [statsRes, evRes, blRes] = await Promise.all([
+          fetch("/api/stats"),
+          fetch(`/api/events?${params.toString()}`),
+          fetch("/api/blocklist")
+        ]);
+        const stats = await statsRes.json();
+        const evData = await evRes.json();
+        const blData = await blRes.json();
+        allEvents = evData.events || [];
+        renderStats(stats, blData.blocklist || []);
+        renderTables();
+        document.getElementById("syncStatus").textContent = "Son senkron: " + new Date().toLocaleTimeString("tr-TR");
+      } catch (e) {
+        document.getElementById("syncStatus").textContent = "Baglanti bekleniyor...";
+      }
+    }
+
+    function applyChip(expr) {
+      document.getElementById("kqlInput").value = expr;
+      refreshAll();
+    }
+
+    async function blockIp(ip, reason) {
+      const res = await fetch("/api/blocklist/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip, reason: reason || "SOC konsolundan kara listeye alindi" })
+      });
+      if (!res.ok) {
+        showToast("Hata: Sunucu eski surumde calisiyor olabilir. KovanSec_Baslat.bat ile yeniden baslatin.");
+        return;
+      }
+      await refreshAll();
+      showToast(`${ip} kara listeye alindi (Active Response aktif).`);
+    }
+
+    async function unblockIp(ip) {
+      const res = await fetch("/api/blocklist/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip })
+      });
+      if (!res.ok) {
+        showToast("Hata: Engel kaldirilamadi.");
+        return;
+      }
+      await refreshAll();
+      showToast(`${ip} engeli kaldirildi.`);
+    }
+
+    async function runScenario(scenario, label) {
+      await fetch(`/api/simulate?scenario=${encodeURIComponent(scenario)}`, { method: "POST" });
+      await refreshAll();
+      showToast(`"${label}" testi tamamlandi.`);
+      switchView("alerts");
+    }
+
+    document.getElementById("btnRunQuery").addEventListener("click", refreshAll);
+    document.getElementById("kqlInput").addEventListener("keydown", e => { if (e.key === "Enter") refreshAll(); });
+    document.getElementById("fSeverity").addEventListener("change", refreshAll);
+    document.getElementById("fStatus").addEventListener("change", refreshAll);
+    document.getElementById("btnResetQuery").addEventListener("click", () => {
+      document.getElementById("kqlInput").value = "";
+      document.getElementById("fSeverity").value = "all";
+      document.getElementById("fStatus").value = "all";
+      refreshAll();
+    });
+
+    document.getElementById("btnCloseDrawer").addEventListener("click", () => {
+      document.getElementById("drawer").classList.remove("open");
+      selectedEvent = null;
+      renderTables();
+    });
+
+    document.getElementById("btnSaveTriage").addEventListener("click", async () => {
+      if (!selectedEvent) return;
+      const status = document.getElementById("dStatusSelect").value;
+      const analyst_note = document.getElementById("dAnalystNote").value;
+      const res = await fetch("/api/events/triage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_id: selectedEvent.event_id, status, analyst_note })
+      });
+      if (!res.ok) {
+        showToast("Hata: Triage kaydedilemedi. KovanSec_Baslat.bat ile yeniden baslatin.");
+        return;
+      }
+      await refreshAll();
+      openDrawer(selectedEvent.event_id);
+      showToast(`Olay #${selectedEvent.event_id} triage bilgisi kaydedildi.`);
+    });
+
+    document.getElementById("btnBlockFromDrawer").addEventListener("click", async () => {
+      if (!selectedEvent) return;
+      await blockIp(selectedEvent.attacker_ip, `Olay #${selectedEvent.event_id} (${selectedEvent.mitre_technique})`);
+    });
+
+    async function submitManualBlock() {
+      const ip = document.getElementById("manualBlockIp").value.trim();
+      const reason = document.getElementById("manualBlockReason").value.trim();
+      if (!ip) {
+        showToast("Lutfen engellenecek bir IP adresi girin.");
+        return;
+      }
+      await blockIp(ip, reason || "Manuel SOC engeli");
+      document.getElementById("manualBlockIp").value = "";
+      document.getElementById("manualBlockReason").value = "";
+    }
+    document.getElementById("btnManualBlock").addEventListener("click", submitManualBlock);
+    document.getElementById("manualBlockIp").addEventListener("keydown", e => { if (e.key === "Enter") submitManualBlock(); });
+    document.getElementById("manualBlockReason").addEventListener("keydown", e => { if (e.key === "Enter") submitManualBlock(); });
+
+    async function startShift(duration, intensity) {
+      const res = await fetch("/api/shift/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ duration_seconds: Number(duration), intensity })
+      });
+      if (!res.ok) {
+        showToast("Nobet baslatilamadi. KovanSec_Baslat.bat ile yeniden baslatin.");
+        return;
+      }
+      await refreshAll();
+      showToast(`Canli SOC Nobeti basladi (${duration}s / ${intensity}). Olay Kesfi'nden takip et!`);
+    }
+
+    async function stopShift() {
+      await fetch("/api/shift/stop", { method: "POST" });
+      await refreshAll();
+      showToast("SOC Nobeti durduruldu.");
+    }
+
+    async function startShiftFromLab(duration, intensity) {
+      document.getElementById("shiftDuration").value = String(duration);
+      document.getElementById("shiftIntensity").value = intensity;
+      await startShift(duration, intensity);
+      switchView("alerts");
+    }
+
+    document.getElementById("btnToggleShift").addEventListener("click", async () => {
+      if (shiftActive) {
+        await stopShift();
+      } else {
+        const dur = document.getElementById("shiftDuration").value;
+        const inten = document.getElementById("shiftIntensity").value;
+        await startShift(dur, inten);
+      }
+    });
+
+    document.getElementById("btnSimAll").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await fetch("/api/simulate?scenario=all", { method: "POST" });
+        await refreshAll();
+        showToast("5'li tam saldiri dalgasi yakalandi.");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btnClearAll").addEventListener("click", async () => {
+      await fetch("/api/clear", { method: "POST" });
+      document.getElementById("drawer").classList.remove("open");
+      selectedEvent = null;
+      await refreshAll();
+      showToast("Tum olay loglari temizlendi.");
+    });
+
+    async function refreshIntel() {
+      try {
+        const res = await fetch("/api/intel/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        const p = data.providers || {};
+        if (p.geoip) document.getElementById("provGeoStatus").textContent = "Durum: " + p.geoip.label;
+        if (p.abuseipdb) document.getElementById("provAbuseStatus").textContent = "Durum: " + p.abuseipdb.label;
+        if (p.virustotal) document.getElementById("provVtStatus").textContent = "Durum: " + p.virustotal.label;
+
+        const cache = data.cache || [];
+        renderThreatMap(cache);
+        const body = document.getElementById("ctiCacheBody");
+        body.innerHTML = cache.length
+          ? cache.map(item => {
+              const ab = item.abuseipdb || {};
+              const vt = item.virustotal || {};
+              const abText = ab.status === "ok" ? `${ab.abuse_score}% (${ab.total_reports} rapor)` : (ab.status || "-");
+              const vtText = vt.status === "ok" ? `${vt.malicious} zararli / ${vt.suspicious} supheli` : (vt.status || "-");
+              const vMap = { malicious: "sev-critical", suspicious: "sev-high", clean: "st-resolved", internal: "st" };
+              const vCls = vMap[item.verdict] || "st";
+              return `
+                <tr>
+                  <td class="mono"><strong>${esc(item.indicator)}</strong></td>
+                  <td class="mono">${esc(item.indicator_type)}</td>
+                  <td><span class="${vCls.startsWith('sev') ? 'sev ' + vCls : 'st ' + vCls}">${esc((item.verdict || '').toUpperCase())}</span></td>
+                  <td>${esc(item.summary || "-")}</td>
+                  <td class="mono">${esc(abText)}</td>
+                  <td class="mono">${esc(vtText)}</td>
+                  <td class="mono" style="color:var(--text-dim)">${esc(item.checked_at || "-")}</td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-sm" onclick="quickCti('${esc(item.indicator)}', true)">Yenile</button>
+                    ${item.indicator_type === "ip" ? `<button class="btn btn-sm btn-danger" onclick="blockIp('${esc(item.indicator)}', 'CTI incelemesi')">Engelle</button>` : ""}
+                  </td>
+                </tr>
+              `;
+            }).join("")
+          : `<tr><td colspan="8" class="empty">Henuz CTI sorgusu yapilmadi.</td></tr>`;
+      } catch (e) {}
+    }
+
+    const ISTANBUL_COORDS = [41.0082, 28.9784];
+    let threatMap = null;
+    let mapDataLayer = null;
+    let lastMapCache = [];
+
+    function verdictColor(verdict) {
+      if (verdict === "malicious") return "#ef4444";
+      if (verdict === "suspicious") return "#f97316";
+      return "#38bdf8";
+    }
+
+    function initThreatMap() {
+      if (threatMap) return;
+      const el = document.getElementById("leafletMap");
+      if (!el) return;
+      if (typeof L === "undefined") {
+        el.innerHTML = '<div class="empty" style="padding-top:180px;">Harita kutuphanesi (Leaflet) yuklenemedi — internet baglantisini kontrol edin.</div>';
+        return;
+      }
+
+      threatMap = L.map("leafletMap", {
+        center: [34, 24],
+        zoom: 2,
+        minZoom: 2,
+        maxZoom: 12,
+        worldCopyJump: true,
+        zoomControl: true
+      });
+
+      // Esri World Dark Gray Base + Reference — 100% ucretsiz, API anahtarsiz kurumsal karanlik harita
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 16,
+        attribution: "Tiles &copy; Esri"
+      }).addTo(threatMap);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 16,
+        opacity: 0.85
+      }).addTo(threatMap);
+
+      // Istanbul Merkez (HQ) Nabiz Isareti
+      const hqIcon = L.divIcon({
+        className: "",
+        html: '<div class="hq-beacon"><div class="pulse"></div><div class="core"></div></div>',
+        iconSize: [16, 16],
+        iconAnchor: [8, 8]
+      });
+      L.marker(ISTANBUL_COORDS, { icon: hqIcon, zIndexOffset: 1000 })
+        .bindTooltip(
+          '<div class="mono" style="color:#fcd34d; font-weight:700;">ISTANBUL HQ (KovanSec)</div><div>41.0082°N, 28.9784°E</div><div style="color:#9da7b3">Merkez Savunma Noktasi</div>',
+          { className: "siem-tip", direction: "top", offset: [0, -10] }
+        )
+        .addTo(threatMap);
+
+      mapDataLayer = L.layerGroup().addTo(threatMap);
+      if (lastMapCache.length) renderThreatMap(lastMapCache);
+    }
+
+    function buildCurvedArc(fromLatLng, toLatLng, steps = 36) {
+      const [lat1, lon1] = fromLatLng;
+      const [lat2, lon2] = toLatLng;
+      const dLat = lat2 - lat1;
+      const dLon = lon2 - lon1;
+      const dist = Math.hypot(dLat, dLon);
+      // Kavisli jeodezik yay kontrol noktasi (kuzeye dogru yumusak yukselis)
+      const curveLift = Math.min(26, Math.max(4, dist * 0.22));
+      const cLat = (lat1 + lat2) / 2 + curveLift;
+      const cLon = (lon1 + lon2) / 2;
+
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const omt = 1 - t;
+        const lat = omt * omt * lat1 + 2 * omt * t * cLat + t * t * lat2;
+        const lon = omt * omt * lon1 + 2 * omt * t * cLon + t * t * lon2;
+        pts.push([Math.max(-82, Math.min(82, lat)), lon]);
+      }
+      return pts;
+    }
+
+    function renderThreatMap(cacheItems) {
+      lastMapCache = cacheItems || [];
+      if (!threatMap || !mapDataLayer) return;
+
+      mapDataLayer.clearLayers();
+      const geoItems = lastMapCache.filter(item =>
+        item.geoip && item.geoip.status === "ok" &&
+        typeof item.geoip.lat === "number" && typeof item.geoip.lon === "number"
+      );
+
+      geoItems.forEach(item => {
+        const geo = item.geoip;
+        const src = [geo.lat, geo.lon];
+        const color = verdictColor(item.verdict);
+        const arcPts = buildCurvedArc(src, ISTANBUL_COORDS, 36);
+
+        // Arka soluk yay + ustte Istanbul'a akan animasyonlu hat
+        L.polyline(arcPts, { color, weight: 2, opacity: 0.22, interactive: false }).addTo(mapDataLayer);
+        L.polyline(arcPts, { color, weight: 2.3, opacity: 0.9, className: "threat-arc-flow", interactive: false }).addTo(mapDataLayer);
+
+        // Saldirgan kaynak dugumu (tehlikeliyse kirmizi nabizli!)
+        const isHot = item.verdict === "malicious" || item.verdict === "suspicious";
+        const dotIcon = L.divIcon({
+          className: "",
+          html: `<div class="attacker-dot" style="color:${color}">${isHot ? '<div class="ring"></div>' : ''}<div class="core" style="background:${color}; box-shadow:0 0 8px ${color}"></div></div>`,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7]
+        });
+
+        const tipHtml = `
+          <div class="mono" style="color:${color}; font-weight:700;">${esc(item.indicator)} (${esc((item.verdict || "").toUpperCase())})</div>
+          <div>${esc(geo.city || "-")}, ${esc(geo.country || "-")} (${esc(geo.country_code || "")})</div>
+          <div style="color:#9da7b3">ISP: ${esc(geo.isp || "-")}</div>
+          ${geo.is_proxy ? '<div style="color:#f87171; font-weight:700;">Tor / Proxy Tespit Edildi</div>' : ''}
+          <div style="color:#6e7781; font-size:10.5px; margin-top:3px;">Detay ve yakinlastirma icin tikla</div>
+        `;
+
+        L.marker(src, { icon: dotIcon })
+          .bindTooltip(tipHtml, { className: "siem-tip", direction: "top", offset: [0, -8] })
+          .on("click", () => {
+            document.getElementById("ctiInput").value = item.indicator;
+            renderCtiResult(item);
+            threatMap.flyTo(src, 5, { duration: 0.9 });
+          })
+          .addTo(mapDataLayer);
+      });
+    }
+
+    document.getElementById("btnFocusIstanbul").addEventListener("click", () => {
+      initThreatMap();
+      if (threatMap) threatMap.flyTo(ISTANBUL_COORDS, 6, { duration: 0.9 });
+    });
+
+    document.getElementById("btnFocusWorld").addEventListener("click", () => {
+      initThreatMap();
+      if (threatMap) threatMap.flyTo([30, 22], 2, { duration: 0.9 });
+    });
+
+    document.getElementById("btnLoadGlobalDemo").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Sorgulaniyor...";
+      initThreatMap();
+      const samples = ["185.220.101.1", "45.155.205.233", "8.8.8.8", "1.1.1.1"];
+      try {
+        for (const ip of samples) {
+          const res = await fetch("/api/intel/lookup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ indicator: ip, force_refresh: true })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            renderCtiResult(data);
+          }
+        }
+        await refreshIntel();
+        if (threatMap) threatMap.flyTo([34, 24], 2, { duration: 0.9 });
+        showToast("4 farkli ulkeden gercek IP'ler interaktif haritaya islendi!");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ornek Kuresel IP'leri Goster";
+      }
+    });
+
+    function renderCtiResult(res) {
+      const geo = res.geoip || {};
+      const ab = res.abuseipdb || {};
+      const vt = res.virustotal || {};
+      const cacheTag = res.from_cache ? " (Onbellekten)" : " (Canli API)";
+
+      if (geo.status === "ok" || geo.status === "local") {
+        document.getElementById("ctiGeoBox").innerHTML =
+          `<div><strong>${esc(res.indicator)}</strong>${esc(cacheTag)}</div>` +
+          `<div>Ulke: ${esc(geo.country)} (${esc(geo.country_code)})</div>` +
+          `<div>Sehir: ${esc(geo.city || "-")}</div>` +
+          `<div>ISP / Org: ${esc(geo.isp || "-")}</div>` +
+          `<div>ASN: ${esc(geo.asn || "-")}</div>` +
+          (geo.is_proxy ? `<div style="color:var(--crit); font-weight:700;">UYARI: Tor / Proxy Cikis Dugumu</div>` : "");
+      } else {
+        document.getElementById("ctiGeoBox").textContent = geo.error || "IP disi gosterge / veri yok";
+      }
+
+      if (ab.status === "ok") {
+        document.getElementById("ctiAbuseBox").innerHTML =
+          `<div>Guven Skoru: <strong style="color:${ab.abuse_score >= 50 ? 'var(--crit)' : 'var(--ok)'}">${esc(ab.abuse_score)}%</strong></div>` +
+          `<div>Rapor Sayisi: ${esc(ab.total_reports)}</div>` +
+          `<div>Tor Exit: ${ab.is_tor ? 'EVET' : 'Hayir'}</div>` +
+          `<div>Kullanim: ${esc(ab.usage_type || "-")}</div>`;
+      } else {
+        document.getElementById("ctiAbuseBox").textContent = ab.message || ab.error || "Veri yok";
+      }
+
+      if (vt.status === "ok") {
+        document.getElementById("ctiVtBox").innerHTML =
+          `<div>Zararli: <strong style="color:${vt.malicious > 0 ? 'var(--crit)' : 'var(--ok)'}">${esc(vt.malicious)}</strong> | Supheli: ${esc(vt.suspicious)}</div>` +
+          `<div>Temiz: ${esc(vt.harmless)} | Tespit Yok: ${esc(vt.undetected)}</div>` +
+          (vt.as_owner ? `<div>AS Sahibi: ${esc(vt.as_owner)}</div>` : "");
+      } else {
+        document.getElementById("ctiVtBox").textContent = vt.message || vt.error || "Veri yok";
+      }
+    }
+
+    async function runCtiLookup(indicator, forceRefresh = false) {
+      const ind = (indicator || "").trim();
+      if (!ind) return;
+      document.getElementById("ctiInput").value = ind;
+      document.getElementById("ctiGeoBox").textContent = "Sorgulaniyor...";
+      const res = await fetch("/api/intel/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ indicator: ind, force_refresh: forceRefresh })
+      });
+      if (!res.ok) {
+        showToast("CTI sorgusu basarisiz. KovanSec_Baslat.bat ile yeniden baslatin.");
+        return;
+      }
+      const data = await res.json();
+      renderCtiResult(data);
+      await refreshIntel();
+      if (threatMap && data.geoip && data.geoip.status === "ok" && typeof data.geoip.lat === "number") {
+        threatMap.flyTo([data.geoip.lat, data.geoip.lon], 4, { duration: 0.9 });
+      }
+      showToast(`${ind} CTI zenginlestirmesi tamamlandi.`);
+    }
+
+    function quickCti(indicator, forceRefresh = false) {
+      switchView("intel");
+      runCtiLookup(indicator, forceRefresh);
+    }
+
+    document.getElementById("btnCtiLookup").addEventListener("click", () => {
+      runCtiLookup(document.getElementById("ctiInput").value, false);
+    });
+    document.getElementById("btnCtiForce").addEventListener("click", () => {
+      runCtiLookup(document.getElementById("ctiInput").value, true);
+    });
+    document.getElementById("ctiInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") runCtiLookup(document.getElementById("ctiInput").value, false);
+    });
+    document.getElementById("btnCtiFromDrawer").addEventListener("click", () => {
+      if (!selectedEvent) return;
+      document.getElementById("drawer").classList.remove("open");
+      quickCti(selectedEvent.attacker_ip, false);
+    });
+    document.getElementById("btnSaveApiKeys").addEventListener("click", async () => {
+      const abuse = document.getElementById("cfgAbuseKey").value.trim();
+      const vt = document.getElementById("cfgVtKey").value.trim();
+      const payload = {};
+      if (abuse) payload.abuseipdb_key = abuse;
+      if (vt) payload.virustotal_key = vt;
+      if (!Object.keys(payload).length) {
+        showToast("Kaydetmek icin en az bir API anahtari girin.");
+        return;
+      }
+      const res = await fetch("/api/intel/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        document.getElementById("cfgAbuseKey").value = "";
+        document.getElementById("cfgVtKey").value = "";
+        await refreshIntel();
+        showToast("API anahtarlari yerel .env dosyasina guvenle kaydedildi.");
+      }
+    });
+
+    function tickClock() {
+      document.getElementById("utcClock").textContent = "UTC " + new Date().toISOString().slice(11, 19);
+    }
+
+    tickClock();
+    setInterval(tickClock, 1000);
+    refreshAll();
+    refreshIntel();
+    setInterval(() => { refreshAll(); if (currentView === "intel") refreshIntel(); }, 2000);
+  </script>
+</body>
+</html>
